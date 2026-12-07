@@ -173,7 +173,7 @@ export default function AiChatPage() {
           className="fixed inset-0 z-10 bg-black/40 md:hidden"
         />
       )}
-
+ 
       <aside
         aria-label="Chat history"
         className={`ink-panel fixed inset-y-0 left-0 z-20 flex w-72 shrink-0 flex-col border-r border-line text-foreground shadow-2xl transition-[translate,visibility] duration-300 ease-out-soft md:visible md:static md:translate-x-0 md:shadow-none ${
@@ -188,7 +188,7 @@ export default function AiChatPage() {
             <Icon name="chat" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="font-serif text-xl font-semibold leading-tight">AI Chat</h1>
+            <h1 className="font-serif text-xl font-semibold leading-tight">AI 12 Chat</h1>
             <p className="text-xs text-muted">Your writing and code helper</p>
           </div>
           <button
