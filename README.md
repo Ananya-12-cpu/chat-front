@@ -1,36 +1,75 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# chat-front
 
-## Getting Started
+Next.js 16 frontend for a simple AI chat.
 
-First, run the development server:
+## Setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+1. Start [chat-backend](../chat-backend) first.
+2. `npm install`
+3. Copy `.env.example` to `.env.local` if you don't already have one.
+4. `npm run dev` and open http://localhost:3000
+
+## AI chat
+
+No sign-in. Replies stream in and can be stopped midway. Chat history is saved in your
+browser's local storage, so it stays on this device and is lost if you clear site data.
+The AI provider and its API key are configured on the backend only.
+
+## UI flow
+
+The app is a single page with two areas:
+
+- **Sidebar:** the "New chat" button and the list of saved chats.
+- **Chat area:** the messages, with the message box and Send button below them.
+
+```mermaid
+flowchart TD
+    A[Open app] --> B[Empty new chat]
+    B --> C[Type a message and send]
+    H[Select a saved chat] --> C
+    C --> D[Streaming: Thinking…, then the reply appears]
+    D -->|Reply completes| E[Exchange saved]
+    D -->|Stop| F[Question and any partial reply saved]
+    D -->|Error after some text| G[Partial reply saved, error shown]
+    D -->|Error before any text| I[Message returns to the box, error shown]
+    E --> C
+    F --> C
+    G --> C
+    I --> C
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Start a chat
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. The app opens on an empty chat that says "Ask anything to start a new chat."
+2. Type a message (up to 4000 characters). Press **Enter** or click **Send**. **Shift+Enter** adds a new line.
+3. Send is disabled while the box is blank.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Receive a reply
 
-## Learn More
+1. Your message appears on the right, and "Thinking…" appears on the left.
+2. The reply streams in as formatted Markdown, and the view scrolls to follow it. Links open in a new
+   tab. Images are not loaded; only their alt text is shown.
+3. **Send** changes to **Stop** until the reply ends.
+4. While a reply is streaming, you can't start, open or delete chats.
 
-To learn more about Next.js, take a look at the following resources:
+Only the last 30 messages of a chat are sent to the backend.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Save and manage chats
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- A chat is added to the sidebar after its first exchange ends. Its title is the first 60 characters
+  of the first message.
+- The chat you last sent a message in moves to the top of the list.
+- Click a title to open that chat.
+- Click **×** and confirm to delete a chat. Deleting the open chat returns you to an empty one.
+- Click **New chat** to start another.
+- Changes to saved chats also show up in other open tabs.
 
-## Deploy on Vercel
+### Errors
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Errors appear in red above the message box. They clear when you send again, open another chat or
+start a new one.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Small screens
+
+The sidebar and chat area are shown one at a time. Tap **Chats** to open the sidebar. Tap a chat or
+**New chat** to go back.

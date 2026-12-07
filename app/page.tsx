@@ -1,233 +1,239 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
-import type { Socket } from 'socket.io-client';
-import Sidebar from './components/Sidebar';
-import ChatWindow from './components/ChatWindow';
-import { useAuth } from './lib/auth-context';
-import { api, type BackendMessage, type Room } from './lib/api';
-import { getSocket, disconnectSocket } from './lib/socket';
-import type { Conversation, Message } from './data/conversations';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ApiError, streamReply } from './lib/ai-api';
+import { chatStore, type Chat, type Message } from './lib/chat-store';
+import Markdown from './components/Markdown';
 
-const COLORS = [
-  'bg-violet-500', 'bg-emerald-500', 'bg-orange-500',
-  'bg-pink-500', 'bg-blue-500', 'bg-teal-500',
-];
+export default function AiChatPage() {
+  const chats = useSyncExternalStore(
+    chatStore.subscribe,
+    chatStore.getSnapshot,
+    chatStore.getServerSnapshot,
+  );
 
-function getInitials(name: string): string {
-  const words = name.trim().split(/\s+/);
-  return words.length >= 2
-    ? `${words[0][0]}${words[1][0]}`.toUpperCase()
-    : name.slice(0, 2).toUpperCase();
-}
+  const [selectedId, setSelectedId] = useState<string | null>(null); // null = unsaved new chat
+  const [pending, setPending] = useState<Message[]>([]); // the exchange being streamed
+  const [input, setInput] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [error, setError] = useState('');
+  const [showSidebar, setShowSidebar] = useState(false);
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
+  const abortRef = useRef<AbortController | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
-function mapMessage(msg: BackendMessage, currentUserId: string): Message {
-  return {
-    id: msg.id,
-    content: msg.text,
-    sender: msg.senderId === currentUserId ? 'me' : 'them',
-    timestamp: formatTime(msg.timestamp),
-  };
-}
+  const saved = chats.find((c) => c.id === selectedId)?.messages ?? [];
+  const messages = [...saved, ...pending];
 
-function roomToConversation(room: Room, index: number): Conversation {
-  return {
-    id: room.id,
-    name: room.name,
-    initials: getInitials(room.name),
-    color: COLORS[index % COLORS.length],
-    lastMessage: '',
-    time: '',
-    unread: 0,
-    online: false,
-    messages: [],
-  };
-}
+  // Cancel any in-flight reply when leaving the page
+  useEffect(() => () => abortRef.current?.abort(), []);
 
-export default function Home() {
-  const router = useRouter();
-  const { user, token, loading, clearAuth } = useAuth();
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [selectedId, setSelectedId] = useState<string>('');
-  const [showSidebar, setShowSidebar] = useState(true);
-  const [loadingRooms, setLoadingRooms] = useState(true);
-  const socketRef = useRef<Socket | null>(null);
-  const currentRoomRef = useRef<string>('');
-
-  // Redirect to login when not authenticated
   useEffect(() => {
-    if (!loading && !token) {
-      router.push('/login');
-    }
-  }, [loading, token, router]);
+    endRef.current?.scrollIntoView({ block: 'end' });
+  }, [selectedId, pending]);
 
-  // Load rooms and connect socket once authenticated
-  useEffect(() => {
-    if (!token || !user) return;
-
-    let active = true;
-
-    api.getRooms(token)
-      .then((rooms) => {
-        if (!active) return;
-        const convs = rooms.map(roomToConversation);
-        setConversations(convs);
-        if (convs.length > 0) setSelectedId(convs[0].id);
-      })
-      .catch((err) => {
-        if (!active) return;
-        if ((err as Error).message?.toLowerCase().includes('unauthorized')) {
-          clearAuth();
-          router.push('/login');
-        }
-      })
-      .finally(() => { if (active) setLoadingRooms(false); });
-
-    const socket = getSocket(token);
-    socketRef.current = socket;
-    socket.connect();
-
-    socket.on('message:new', (msg: BackendMessage) => {
-      if (msg.senderId === user.id) return; // already added locally on send
-      setConversations((prev) =>
-        prev.map((c) =>
-          c.id === msg.roomId
-            ? {
-                ...c,
-                messages: [...c.messages, mapMessage(msg, user.id)],
-                lastMessage: msg.text,
-                time: formatTime(msg.timestamp),
-                unread: currentRoomRef.current !== msg.roomId ? c.unread + 1 : 0,
-              }
-            : c,
-        ),
-      );
-    });
-
-    return () => {
-      active = false;
-      socket.off('message:new');
-      disconnectSocket();
-    };
-  }, [token, user, clearAuth, router]);
-
-  // Join the selected room and load its messages
-  useEffect(() => {
-    if (!selectedId || !token || !user || !socketRef.current) return;
-
-    const socket = socketRef.current;
-    const prev = currentRoomRef.current;
-
-    if (prev && prev !== selectedId) {
-      socket.emit('room:leave', prev);
-    }
-    currentRoomRef.current = selectedId;
-
-    api.getRoomMessages(selectedId, token).then((msgs) => {
-      const mapped = msgs.map((m) => mapMessage(m, user.id));
-      const last = mapped[mapped.length - 1];
-      setConversations((cs) =>
-        cs.map((c) =>
-          c.id === selectedId
-            ? {
-                ...c,
-                messages: mapped,
-                lastMessage: last?.content ?? c.lastMessage,
-                time: last?.timestamp ?? c.time,
-              }
-            : c,
-        ),
-      );
-    });
-
-    socket.emit('room:join', selectedId);
-  }, [selectedId, token, user]);
-
-  const handleSelect = (id: string) => {
+  const openChat = (id: string | null) => {
     setSelectedId(id);
+    setError('');
     setShowSidebar(false);
-    setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, unread: 0 } : c)),
-    );
   };
 
-  const handleSendMessage = useCallback(
-    (content: string) => {
-      if (!selectedId || !socketRef.current) return;
-      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      setConversations((prev) =>
-        prev.map((c) =>
-          c.id === selectedId
-            ? {
-                ...c,
-                messages: [...c.messages, { id: `local-${Date.now()}`, content, sender: 'me', timestamp: time }],
-                lastMessage: content,
-                time,
-              }
-            : c,
-        ),
-      );
-      socketRef.current.emit('message:send', { roomId: selectedId, text: content });
-    },
-    [selectedId],
-  );
-
-  const handleNewRoom = useCallback(
-    async (name: string) => {
-      if (!token) return;
-      const room = await api.createRoom(name, token);
-      const newConv = roomToConversation(room, conversations.length);
-      setConversations((prev) => [...prev, newConv]);
-      setSelectedId(newConv.id);
-      setShowSidebar(false);
-    },
-    [token, conversations.length],
-  );
-
-  const handleLogout = () => {
-    disconnectSocket();
-    clearAuth();
-    router.push('/login');
+  const deleteChat = (chat: Chat) => {
+    if (!window.confirm(`Delete "${chat.title}"?`)) return;
+    chatStore.update((list) => list.filter((c) => c.id !== chat.id));
+    if (selectedId === chat.id) openChat(null);
   };
 
-  if (loading || loadingRooms) {
-    return (
-      <div className="flex-1 flex items-center justify-center bg-zinc-50 dark:bg-zinc-950">
-        <div className="w-6 h-6 rounded-full border-2 border-violet-500 border-t-transparent animate-spin" />
-      </div>
-    );
-  }
+  const send = async () => {
+    const content = input.trim();
+    if (!content || streaming) return;
 
-  const selectedConversation = conversations.find((c) => c.id === selectedId);
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const chatId = selectedId ?? crypto.randomUUID();
+    const question: Message = { id: crypto.randomUUID(), role: 'user', content };
+    const answer: Message = { id: crypto.randomUUID(), role: 'assistant', content: '' };
+    let reply = '';
+    let failed = false;
+
+    setSelectedId(chatId);
+    setStreaming(true);
+    setError('');
+    setInput('');
+    setPending([question, answer]);
+
+    try {
+      await streamReply([...saved, question], abort.signal, (text) => {
+        reply += text;
+        setPending([question, { ...answer, content: reply }]);
+      });
+    } catch (err) {
+      if (!abort.signal.aborted) {
+        failed = true;
+        setError(err instanceof ApiError ? err.message : 'Could not reach the server.');
+      }
+    }
+
+    if (failed && !reply) {
+      // Nothing came back: restore the draft so it can be sent again
+      setInput(content);
+      if (!selectedId) setSelectedId(null);
+    } else {
+      // Keeps partial replies after Stop or a dropped connection
+      const added = reply ? [question, { ...answer, content: reply }] : [question];
+      chatStore.update((list) => {
+        const current = list.find((c) => c.id === chatId) ?? {
+          id: chatId,
+          title: content.replace(/\s+/g, ' ').slice(0, 60),
+          messages: [],
+        };
+        return [
+          { ...current, messages: [...current.messages, ...added] },
+          ...list.filter((c) => c.id !== chatId),
+        ];
+      });
+    }
+    setPending([]);
+    setStreaming(false);
+  };
 
   return (
-    <div className="flex flex-1 overflow-hidden">
-      <Sidebar
-        conversations={conversations}
-        selectedId={selectedId}
-        onSelect={handleSelect}
-        onNewRoom={handleNewRoom}
-        onLogout={handleLogout}
-        visible={showSidebar}
-      />
-      <div className={`flex-1 min-w-0 ${showSidebar ? 'hidden sm:flex' : 'flex'}`}>
-        {selectedConversation ? (
-          <ChatWindow
-            conversation={selectedConversation}
-            onSendMessage={handleSendMessage}
-            onBack={() => setShowSidebar(true)}
-          />
-        ) : (
-          <div className="flex-1 flex items-center justify-center text-sm text-zinc-400">
-            {conversations.length === 0 ? 'Create a room to get started.' : 'Select a conversation.'}
+    <div className="flex h-dvh overflow-hidden bg-zinc-50 dark:bg-zinc-950">
+      <aside
+        className={`${showSidebar ? 'flex' : 'hidden'} sm:flex w-full sm:w-72 flex-shrink-0 flex-col border-r border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900`}
+      >
+        <div className="px-4 py-4 border-b border-zinc-200 dark:border-zinc-800">
+          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">AI Chat</h1>
+        </div>
+
+        <div className="p-3">
+          <button
+            onClick={() => openChat(null)}
+            disabled={streaming}
+            className="w-full py-2 rounded-xl bg-violet-500 hover:bg-violet-600 disabled:opacity-40 text-white text-sm font-medium transition-colors"
+          >
+            New chat
+          </button>
+        </div>
+
+        <ul className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+          {chats.map((c) => (
+            <li
+              key={c.id}
+              className={`flex items-center rounded-lg ${
+                selectedId === c.id
+                  ? 'bg-violet-50 dark:bg-violet-950/30'
+                  : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <button
+                onClick={() => openChat(c.id)}
+                disabled={streaming}
+                className="flex-1 min-w-0 truncate px-3 py-2 text-left text-sm text-zinc-800 dark:text-zinc-100"
+              >
+                {c.title}
+              </button>
+              <button
+                onClick={() => deleteChat(c)}
+                disabled={streaming}
+                aria-label={`Delete ${c.title}`}
+                className="px-3 py-2 text-zinc-400 hover:text-red-500 disabled:opacity-40"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      <main className={`${showSidebar ? 'hidden' : 'flex'} sm:flex flex-1 min-w-0 flex-col`}>
+        <div className="sm:hidden px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
+          <button onClick={() => setShowSidebar(true)} className="text-sm text-violet-500">
+            Chats
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 py-6">
+          <div className="mx-auto max-w-3xl space-y-4">
+            {messages.length === 0 && (
+              <p className="pt-24 text-center text-zinc-500">Ask anything to start a new chat.</p>
+            )}
+            {messages.map((m) => (
+              <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={`min-w-0 max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words ${
+                    m.role === 'user'
+                      ? 'bg-violet-500 text-white rounded-br-md whitespace-pre-wrap'
+                      : 'bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 shadow-sm rounded-bl-md'
+                  }`}
+                >
+                  {m.role === 'user' ? (
+                    m.content
+                  ) : m.content ? (
+                    <Markdown text={m.content} />
+                  ) : (
+                    <span className="text-zinc-400">Thinking…</span>
+                  )}
+                </div>
+              </div>
+            ))}
+            <div ref={endRef} />
           </div>
-        )}
-      </div>
+        </div>
+
+        <div className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+            className="mx-auto max-w-3xl"
+          >
+            {error && (
+              <p role="alert" className="mb-2 text-sm text-red-500">
+                {error}
+              </p>
+            )}
+            <div className="flex items-end gap-2">
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                rows={2}
+                maxLength={4000}
+                aria-label="Message"
+                placeholder="Message the assistant…"
+                className="flex-1 resize-none rounded-2xl bg-zinc-100 dark:bg-zinc-800 px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-50 placeholder-zinc-400 outline-none focus:ring-2 focus:ring-violet-500"
+              />
+              {streaming ? (
+                <button
+                  key="stop"
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  className="px-4 py-2.5 rounded-xl bg-zinc-800 dark:bg-zinc-200 text-white dark:text-zinc-900 text-sm font-medium"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  key="send"
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="px-4 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-600 disabled:opacity-40 text-white text-sm font-medium"
+                >
+                  Send
+                </button>
+              )}
+            </div>
+            <p className="mt-1.5 text-xs text-zinc-400">AI can make mistakes. Check important information.</p>
+          </form>
+        </div>
+      </main>
     </div>
   );
 }
