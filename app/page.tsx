@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError, streamReply } from './lib/ai-api';
 import { chatStore, type Chat, type Message } from './lib/chat-store';
 import Markdown from './components/Markdown';
+import CopyButton from './components/CopyButton';
+import PdfButton from './components/PdfButton';
 
 const focusRing =
   'outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background';
@@ -371,6 +373,7 @@ export default function AiChatPage() {
                   return (
                     <div
                       key={m.id}
+                      data-reply
                       className={`${tone} tone-answer ml-8 min-w-0 break-words border-l-2 pl-4 pt-3 leading-7 md:ml-12 md:pl-6`}
                     >
                       {m.content ? (
@@ -379,6 +382,15 @@ export default function AiChatPage() {
                         <span role="status" className="text-muted">
                           Thinking…
                         </span>
+                      )}
+                      {/* Only once the reply has finished streaming */}
+                      {m.content && !pending.some((p) => p.id === m.id) && (
+                        <div className="flex flex-wrap gap-1">
+                          <CopyButton text={m.content} />
+                          <PdfButton
+                            question={messages[i - 1]?.role === 'user' ? messages[i - 1].content : ''}
+                          />
+                        </div>
                       )}
                     </div>
                   );
