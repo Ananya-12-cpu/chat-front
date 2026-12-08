@@ -6,6 +6,8 @@ import { chatStore, type Chat, type Message } from './lib/chat-store';
 import Markdown from './components/Markdown';
 import CopyButton from './components/CopyButton';
 import PdfButton from './components/PdfButton';
+import SpeakButton from './components/SpeakButton';
+import SpeakingIndicator from './components/SpeakingIndicator';
 
 const focusRing =
   'outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background';
@@ -387,6 +389,7 @@ export default function AiChatPage() {
                       {m.content && !pending.some((p) => p.id === m.id) && (
                         <div className="flex flex-wrap gap-1">
                           <CopyButton text={m.content} />
+                          <SpeakButton id={m.id} />
                           <PdfButton
                             question={messages[i - 1]?.role === 'user' ? messages[i - 1].content : ''}
                           />
@@ -400,6 +403,8 @@ export default function AiChatPage() {
             )}
           </div>
         </main>
+
+        <SpeakingIndicator />
 
         <form
           onSubmit={(e) => {
