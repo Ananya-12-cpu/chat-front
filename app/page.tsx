@@ -8,6 +8,7 @@ import CopyButton from './components/CopyButton';
 import PdfButton from './components/PdfButton';
 import SpeakButton from './components/SpeakButton';
 import SpeakingIndicator from './components/SpeakingIndicator';
+import ThemeToggle from './components/ThemeToggle';
 
 const focusRing =
   'outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background';
@@ -185,7 +186,7 @@ export default function AiChatPage() {
         <div className="flex h-20 shrink-0 items-center gap-3 pl-5 pr-3">
           <span
             aria-hidden="true"
-            className="gradient-fill grid size-11 shrink-0 place-items-center rounded-2xl text-white shadow-lg ring-1 ring-white/30"
+            className="gradient-fill grid size-11 shrink-0 place-items-center rounded-2xl text-on-accent shadow-lg ring-1 ring-white/30"
           >
             <Icon name="chat" />
           </span>
@@ -208,7 +209,7 @@ export default function AiChatPage() {
             type="button"
             onClick={() => openChat(null)}
             disabled={streaming}
-            className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-semibold text-violet-900 shadow-lg shadow-black/25 transition-[background-color,transform] hover:bg-violet-100 active:scale-[0.98] disabled:opacity-40 ${focusRing}`}
+            className={`flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-semibold text-blue-950 shadow-lg shadow-black/25 transition-[background-color,transform] hover:bg-blue-100 active:scale-[0.98] disabled:opacity-40 ${focusRing}`}
           >
             <Icon name="plus" />
             New chat
@@ -252,7 +253,7 @@ export default function AiChatPage() {
                       aria-hidden="true"
                       className={`grid size-9 shrink-0 place-items-center rounded-lg ${
                         selectedId === c.id
-                          ? 'bg-(--tone) text-violet-950'
+                          ? 'bg-(--tone) text-blue-950'
                           : 'bg-(--tone)/20 text-(--tone)'
                       }`}
                     >
@@ -289,7 +290,7 @@ export default function AiChatPage() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="relative flex h-14 shrink-0 items-center gap-2 border-b border-line px-3 md:px-6">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3 md:px-6">
           <button
             type="button"
             onClick={() => setShowHistory(true)}
@@ -301,6 +302,7 @@ export default function AiChatPage() {
             <Icon name="menu" />
           </button>
           <p className="min-w-0 flex-1 truncate text-sm text-secondary">{title}</p>
+          <ThemeToggle className={iconButton} />
           <button
             type="button"
             onClick={() => openChat(null)}
@@ -310,14 +312,13 @@ export default function AiChatPage() {
           >
             <Icon name="plus" />
           </button>
-          <span aria-hidden="true" className="gradient-fill absolute inset-x-0 -bottom-px h-0.5" />
         </header>
 
         <main className="flex-1 overflow-y-auto">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-8 md:px-8">
             {messages.length === 0 ? (
               <div className="my-auto">
-                <h2 className="gradient-text pb-1 font-serif text-4xl leading-tight tracking-tight md:text-5xl">
+                <h2 className="pb-1 font-serif text-4xl leading-tight tracking-tight md:text-5xl">
                   What are you working on?
                 </h2>
                 <p className="mt-3 text-secondary">
