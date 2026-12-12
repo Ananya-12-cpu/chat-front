@@ -6,6 +6,7 @@ import { chatStore, type Chat, type Message } from './lib/chat-store';
 import { createTypewriter } from './lib/typewriter';
 import Markdown from './components/Markdown';
 import CopyButton from './components/CopyButton';
+import MessageEditor from './components/MessageEditor';
 import PdfButton from './components/PdfButton';
 import SpeakButton from './components/SpeakButton';
 import SpeakingIndicator from './components/SpeakingIndicator';
@@ -30,6 +31,7 @@ const icons = {
   send: 'M12 19V5M6 11l6-6 6 6',
   stop: 'M7 7h10v10H7z',
   chat: 'M5 5h14v11H10l-5 4z',
+  edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
 };
 
@@ -66,13 +68,17 @@ export default function AiChatPage() {
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+  // The sent message being edited, and the text its editor starts with
+  const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null);
+  // While an edit streams, how many saved messages stay on screen
+  const [keep, setKeep] = useState<number | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const saved = chats.find((c) => c.id === selectedId)?.messages ?? [];
-  const messages = [...saved, ...pending];
+  const messages = [...saved.slice(0, keep ?? saved.length), ...pending];
 
   // Cancel any in-flight reply when leaving the page
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -98,6 +104,7 @@ export default function AiChatPage() {
 
   const openChat = (id: string | null) => {
     setSelectedId(id);
+    setEditing(null);
     setError('');
     setShowHistory(false);
   };
@@ -107,13 +114,18 @@ export default function AiChatPage() {
     chatStore.update((list) => list.filter((c) => c.id !== chat.id));
     if (selectedId === chat.id) {
       setSelectedId(null); // the history list stays open
+      setEditing(null);
       setError('');
     }
   };
 
-  const send = async () => {
-    const content = input.trim();
+  // With editId, the new message replaces that one and everything after it
+  const send = async (text: string, editId?: string) => {
+    const content = text.trim();
     if (!content || streaming) return;
+    const editIndex = saved.findIndex((m) => m.id === editId);
+    if (editId && editIndex === -1) return;
+    const history = editId ? saved.slice(0, editIndex) : saved;
 
     const abort = new AbortController();
     abortRef.current = abort;
@@ -125,7 +137,9 @@ export default function AiChatPage() {
     setSelectedId(chatId);
     setStreaming(true);
     setError('');
-    setInput('');
+    setEditing(null);
+    if (editId) setKeep(editIndex);
+    else setInput('');
     setPending([question, answer]);
 
     const typewriter = createTypewriter(abort.signal, (content) => {
@@ -133,7 +147,7 @@ export default function AiChatPage() {
     });
 
     try {
-      await streamReply([...saved, question], abort.signal, typewriter.push);
+      await streamReply([...history, question], abort.signal, typewriter.push);
     } catch (err) {
       if (!abort.signal.aborted) {
         failed = true;
@@ -143,7 +157,10 @@ export default function AiChatPage() {
 
     const reply = await typewriter.finish();
 
-    if (failed && !reply) {
+    if (editId && !reply) {
+      // Failed or stopped before a reply: keep the old messages and reopen the editor
+      setEditing({ id: editId, draft: content });
+    } else if (failed && !reply) {
       // Nothing came back: restore the draft so it can be sent again
       setInput(content);
       if (!selectedId) setSelectedId(null);
@@ -156,13 +173,21 @@ export default function AiChatPage() {
           title: content.replace(/\s+/g, ' ').slice(0, 60),
           messages: [],
         };
+        const at = current.messages.findIndex((m) => m.id === editId);
+        const before = at === -1 ? current.messages : current.messages.slice(0, at);
         return [
-          { ...current, messages: [...current.messages, ...added] },
+          {
+            ...current,
+            // Editing the first message renames the chat too
+            title: at === 0 ? content.replace(/\s+/g, ' ').slice(0, 60) : current.title,
+            messages: [...before, ...added],
+          },
           ...list.filter((c) => c.id !== chatId),
         ];
       });
     }
     setPending([]);
+    setKeep(null);
     setStreaming(false);
   };
 
@@ -356,23 +381,54 @@ export default function AiChatPage() {
                     // Short questions read as entry headings; long or pasted text stays plain
                     const heading = m.content.length <= 160 && !m.content.includes('\n');
                     return (
-                      <div key={m.id} className={`${tone} entry mt-10 flex items-start first:mt-0`}>
+                      <div
+                        key={m.id}
+                        className={`${tone} entry group mt-10 flex items-start first:mt-0`}
+                      >
                         <span
                           aria-hidden="true"
                           className="flex w-8 shrink-0 justify-start pt-3 md:w-12"
                         >
                           <span className="tone-badge">{number}</span>
                         </span>
-                        <h2
-                          className={`tone-question min-w-0 flex-1 whitespace-pre-wrap break-words rounded-xl px-4 py-2.5 md:px-6 ${
-                            heading
-                              ? 'font-serif text-2xl leading-snug'
-                              : 'text-[15px] font-medium leading-7'
-                          }`}
-                        >
-                          <span className="sr-only">You: </span>
-                          {m.content}
-                        </h2>
+                        {editing?.id === m.id ? (
+                          <MessageEditor
+                            initialText={editing.draft}
+                            replacesLater={i < messages.length - 2}
+                            onCancel={() => {
+                              setEditing(null);
+                              setError('');
+                              inputRef.current?.focus();
+                            }}
+                            onSubmit={(text) => send(text, m.id)}
+                          />
+                        ) : (
+                          <div className="min-w-0 flex-1">
+                            <h2
+                              className={`tone-question whitespace-pre-wrap break-words rounded-xl px-4 py-2.5 md:px-6 ${
+                                heading
+                                  ? 'font-serif text-2xl leading-snug'
+                                  : 'text-[15px] font-medium leading-7'
+                              }`}
+                            >
+                              <span className="sr-only">You: </span>
+                              {m.content}
+                            </h2>
+                            {!streaming && (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditing({ id: m.id, draft: m.content })}
+                                  aria-label="Edit message"
+                                  title="Edit message"
+                                  className={`${iconButton} focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100`}
+                                >
+                                  <Icon name="edit" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   }
@@ -413,7 +469,7 @@ export default function AiChatPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            send();
+            send(input);
           }}
           className="mx-auto w-full max-w-3xl px-4 pb-3 md:px-8"
         >
@@ -430,7 +486,7 @@ export default function AiChatPage() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  send();
+                  send(input);
                 }
               }}
               rows={1}
