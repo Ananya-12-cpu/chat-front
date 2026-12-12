@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError, streamReply } from './lib/ai-api';
 import { chatStore, type Chat, type Message } from './lib/chat-store';
+import { createTypewriter } from './lib/typewriter';
 import Markdown from './components/Markdown';
 import CopyButton from './components/CopyButton';
 import PdfButton from './components/PdfButton';
@@ -119,7 +120,6 @@ export default function AiChatPage() {
     const chatId = selectedId ?? crypto.randomUUID();
     const question: Message = { id: crypto.randomUUID(), role: 'user', content };
     const answer: Message = { id: crypto.randomUUID(), role: 'assistant', content: '' };
-    let reply = '';
     let failed = false;
 
     setSelectedId(chatId);
@@ -128,17 +128,20 @@ export default function AiChatPage() {
     setInput('');
     setPending([question, answer]);
 
+    const typewriter = createTypewriter(abort.signal, (content) => {
+      setPending([question, { ...answer, content }]);
+    });
+
     try {
-      await streamReply([...saved, question], abort.signal, (text) => {
-        reply += text;
-        setPending([question, { ...answer, content: reply }]);
-      });
+      await streamReply([...saved, question], abort.signal, typewriter.push);
     } catch (err) {
       if (!abort.signal.aborted) {
         failed = true;
         setError(err instanceof ApiError ? err.message : 'Could not reach the server.');
       }
     }
+
+    const reply = await typewriter.finish();
 
     if (failed && !reply) {
       // Nothing came back: restore the draft so it can be sent again
@@ -380,15 +383,15 @@ export default function AiChatPage() {
                       className={`${tone} tone-answer ml-8 min-w-0 break-words border-l-2 pl-4 pt-3 leading-7 md:ml-12 md:pl-6`}
                     >
                       {m.content ? (
-                        <Markdown text={m.content} />
+                        <Markdown text={m.content} animate={pending.some((p) => p.id === m.id)} />
                       ) : (
-                        <span role="status" className="text-muted">
+                        <span role="status" className="block animate-pulse text-muted">
                           Thinking…
                         </span>
                       )}
                       {/* Only once the reply has finished streaming */}
                       {m.content && !pending.some((p) => p.id === m.id) && (
-                        <div className="flex flex-wrap gap-1">
+                        <div className="entry flex flex-wrap gap-1">
                           <CopyButton text={m.content} />
                           <SpeakButton id={m.id} />
                           <PdfButton

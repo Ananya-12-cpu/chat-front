@@ -1,12 +1,14 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { fadeWords } from '../lib/fade-words';
 
 // Renders model output. Raw HTML is not enabled, so replies can't inject markup.
-export default function Markdown({ text }: { text: string }) {
+export default function Markdown({ text, animate }: { text: string; animate?: boolean }) {
   return (
     <div className="markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={animate ? [fadeWords] : []}
         components={{
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noopener noreferrer">

@@ -42,7 +42,7 @@ export async function streamReply(
 
     for (const raw of events) {
       if (!raw.startsWith('data: ')) continue;
-      const event = JSON.parse(raw.slice(6)) as StreamEvent;
+      const event = JSON.parse(raw?.slice(6)) as StreamEvent;
       if (event.type === 'error') throw new ApiError(event.error);
       if (event.type === 'done') finished = true;
       else onText(event.text);

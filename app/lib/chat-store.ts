@@ -11,7 +11,7 @@ let cache: Chat[] | null = null;
 
 function read(): Chat[] {
   try {
-    const data = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const data = JSON.parse(localStorage?.getItem(KEY) ?? '[]');
     return Array.isArray(data) ? data : EMPTY;
   } catch {
     return EMPTY;

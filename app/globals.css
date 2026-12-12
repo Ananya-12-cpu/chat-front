@@ -140,6 +140,10 @@ kbd {
 .entry { animation: settle 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes settle { from { opacity: 0; transform: translateY(8px); } }
 
+/* Each new word of a streaming reply fades in (see lib/fade-words.ts) */
+.fade-word { animation: fade-in 0.5s ease-out both; }
+@keyframes fade-in { from { opacity: 0; } }
+
 /* Read-aloud sound bars: breathe while the voice loads; dance and ripple once it starts */
 .sound-bars path { transform-box: fill-box; transform-origin: center; }
 .sound-bars svg { animation: breathe 1.2s ease-in-out infinite; }
